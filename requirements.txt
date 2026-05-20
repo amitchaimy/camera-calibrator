@@ -1,0 +1,11 @@
+opencv-python>=4.9
+pupil-apriltags>=1.0.4
+numpy>=1.26
+scikit-optimize>=0.10
+scipy>=1.12
+requests>=2.31
+websocket-client>=1.7
+PyQt6>=6.6
+pyqtgraph>=0.13
+PyYAML>=6.0
+pytest>=8.0
