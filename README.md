@@ -1,136 +1,133 @@
-# FRC Camera Calibration Tool
+# pv-autocal — PhotonVision auto-calibrator
 
-Standalone desktop/CLI application that connects to a **PhotonVision**-enabled camera, detects **AprilTag 36h11** tags, and automatically optimises `exposure`, `brightness`, and `gain` for maximum detection reliability using **Bayesian Optimisation**.
+Runs on the driver-station laptop and talks to PhotonVision over the same websocket
+the web UI uses (`ws://<coprocessor>:5800/websocket_data`), so it works on any board
+(Pi, Rubik Pi, Orange Pi, ...) and any camera PhotonVision supports. See [PLAN.md](PLAN.md).
 
-A **Test Mode** lets you iterate on calibration logic using your laptop's webcam — no robot hardware required.
+## Quick start (Windows, for everyone)
 
----
+1. Install Python 3.10 or newer from python.org (tick **"Add python.exe to PATH"**).
+2. Double-click **`setup.bat`** once. It needs internet the first time only.
+3. Double-click **`Start Calibrator.bat`**. Your browser opens the calibrator.
+4. Type the team number (e.g. `5987` → `10.59.87.11`) or the coprocessor's IP, and press **Connect**.
+5. Pick a camera, put one tag close and one far away, enter their IDs and press **Start calibration**.
+6. Check the recommended values. Press **Apply to PhotonVision**, or type the values in yourself.
 
-## Quick start
+No robot? In the UI, use **Test mode** to run with this computer's camera, or with a simulated one.
 
-```bash
-# 1. Create a virtual environment (recommended)
+The UI runs entirely on the laptop (no internet needed at events). Every change is backed up first,
+**Stop** puts the original settings back, and the History panel can restore any backup.
+`pv-autocal ui --listen 0.0.0.0` lets other laptops on the same network open it.
+
+## Setup for developers / command line
+
+```powershell
 python -m venv .venv
-.venv\Scripts\activate        # Windows
-# source .venv/bin/activate   # macOS / Linux
-
-# 2. Install dependencies
-pip install -r requirements.txt
-
-# 3a. Launch the GUI
-python run.py
-
-# 3b. Or use the CLI (PhotonVision mode)
-python cli.py photonvision --ip 10.TE.AM.11 --port 5800 --camera 0
-
-# 3c. CLI — Test Mode (local webcam)
-python cli.py test
+.venv\Scripts\pip install -e ".[dev,testmode]"
 ```
 
----
+Every UI action also exists as a command: `inspect`, `probe`, `calibrate`, `apply`, `restore`,
+`testmode`, `ui`. See below.
 
-## Project structure
+## Phase 1: inspect (read-only, changes nothing)
 
-```
-frc-cam-calibrator/
-├── run.py                  # GUI entry point
-├── cli.py                  # CLI entry point
-├── config.yaml             # Tunable defaults (weights, iteration count, settle delay)
-├── requirements.txt
-├── src/
-│   ├── camera_client.py    # PhotonVisionClient + WebcamClient
-│   ├── tag_detector.py     # AprilTag detection + scoring
-│   ├── optimizer.py        # Bayesian Optimisation loop
-│   ├── app.py              # PyQt6 main window
-│   ├── widgets/
-│   │   ├── preview_widget.py
-│   │   ├── param_sliders.py
-│   │   └── score_chart.py
-│   └── utils/
-│       ├── logging_setup.py
-│       └── export.py
-├── tests/
-│   ├── test_detector.py
-│   ├── test_optimizer.py
-│   └── test_camera_client.py
-├── assets/                 # AprilTag sample images
-└── scripts/
-    └── generate_test_tags.py  # Generate printable tag sheets
+```powershell
+.venv\Scripts\pv-autocal inspect 10.TE.AM.11
 ```
 
----
+This lists every camera with its **real** setting ranges (exposure min/max comes from the camera
+itself, not 0-100), the AprilTag pipeline settings, live FPS/latency, which tags it sees, and
+the board's CPU temperature and load. Add `--json` for machine-readable output, or `--seconds 10`
+for a longer measurement. You can pass several hosts if you have more than one coprocessor.
 
-## Operating modes
+## Phase 2: probe the real gain/brightness range (changes settings temporarily)
 
-### PhotonVision mode (production)
-Connect to a running PhotonVision instance on the robot's network.  
-Supply the IP address, port (default `5800`), and select the camera in the dropdown.
+On USB cameras, PhotonVision's 0-100 gain is written raw to the sensor, so part of that range
+often does nothing. `probe` finds the part that actually changes the image:
 
-### Test Mode (local webcam)
-Uses `OpenCV VideoCapture(0)` — no robot hardware needed.  
-Display an AprilTag (36h11, ID 0 or 1) on a phone screen or print one from `assets/`.
-
-> **Tip:** Run `python scripts/generate_test_tags.py` to generate printable PNG tags.
-
----
-
-## Optimisation algorithm
-
-| Phase | Iterations | Method |
-|-------|-----------|--------|
-| Warm-up | 1–10 | Latin Hypercube Sampling |
-| BO Exploration | 11–40 | Gaussian Process + UCB acquisition |
-| Local Refinement | 41–55 | Nelder-Mead simplex |
-| Verification | 56–60 | Re-score top-3 candidates ×3 |
-
-Detection score formula:
-```
-S = 10·num_tags + 2·mean_sharpness + 0.5·min_tag_area_fraction
+```powershell
+.venv\Scripts\pv-autocal probe 10.TE.AM.11 --camera front --settings gain,brightness
 ```
 
----
+- Point the camera at a **static, evenly lit** scene (no one walking in front of it).
+- **Robot disabled.** It turns auto-exposure off and steps exposure and gain while it runs.
+- It saves the current settings to `backups/` first, puts them back at the end (also on error
+  or Ctrl+C), and checks that they were restored. Results are saved to `results/`.
+- PhotonVision saves every change to disk. If the laptop dies mid-run, restore with:
 
-## Parameter search space
-
-| Parameter | Min | Max | Step |
-|-----------|-----|-----|------|
-| Exposure (ms) | 1 | 33 | 1 |
-| Brightness | 0 | 100 | 5 |
-| Gain | 0 | 100 | 5 |
-
----
-
-## Export format
-
-Results are exported as `calibration_YYYYMMDD_HHMMSS.json`:
-
-```json
-{
-  "calibration_tool_version": "1.0",
-  "timestamp": "2025-02-14T18:30:00Z",
-  "camera_mode": "photonvision",
-  "best_params": { "exposure_ms": 7, "brightness": 40, "gain": 55 },
-  "detection_score": 28.7,
-  "optimizer_iterations": 58,
-  "score_history": [3.1, 5.4, 12.0, "..."]
-}
+```powershell
+.venv\Scripts\pv-autocal restore backups\<file>.json
 ```
 
----
+## Phase 3-4: calibrate (the main command)
 
-## Running tests
-
-```bash
-pytest tests/ -v
+```powershell
+.venv\Scripts\pv-autocal calibrate 10.TE.AM.11 --camera front --tags 3,7
 ```
 
----
+It tries about 50 combinations (around 4 minutes per camera): exposure on a log scale over the
+camera's real range, gain (over the probed range if you ran `probe`), brightness, then the
+AprilTag pipeline settings (decimate, threads, refine edges, blur, pose iterations, and decision
+margin when `--tags` is given). Every trial is scored on detection rate, jitter, ambiguity, FPS
+and latency, with hard limits: FPS >= 90% of the video mode's FPS, p95 latency <= 30 ms and
+detection >= 98%. It then prints old -> recommended values and the before/after measurements.
 
-## PhotonVision REST API endpoints used
+- **Suggest-only by default**: original settings are restored at the end. Add `--apply` to keep
+  the recommended values. Resolution / video mode is never changed.
+- The active pipeline must be an **AprilTag** pipeline. Put 1-2 tags in view: one close and one
+  **far** (the far one is the hard case). Keep the camera and tags still.
+- `--tags` = the IDs you placed. Without it, any tag seen counts as expected and decision margin
+  isn't tuned.
+- Useful flags: `--no-pipeline`, `--seconds 5` (longer, steadier trials), `--max-latency 40`,
+  `--min-fps-ratio 0.8`.
+- Needs only the coprocessor + camera (uses PhotonVision's websocket, not NetworkTables/roboRIO).
 
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/version` | GET | Verify connection |
-| `/api/cameras` | GET | List available cameras |
-| `/api/settings/camera` | POST | Apply exposure/brightness/gain |
-| `/camera/{index}/stream` | GET (MJPEG) | Live frame stream |
+## Test mode (no robot: your computer + a USB webcam)
+
+`testmode` runs a local stand-in for PhotonVision that uses your webcam and WPILib's AprilTag
+detector (the same one PhotonVision uses), speaking the same websocket/stream protocol. Every
+other command works against it unchanged.
+
+```powershell
+.venv\Scripts\pip install -e ".[testmode]"
+.venv\Scripts\pv-autocal testmode
+```
+
+Then in a second terminal:
+
+```powershell
+.venv\Scripts\pv-autocal inspect localhost
+```
+
+```powershell
+.venv\Scripts\pv-autocal calibrate localhost --tags 7
+```
+
+- Watch the detections in a browser: http://localhost:1182/stream.mjpg
+- Show a **36h11** tag to the camera: print one, or put it full-screen on your phone (turn the
+  phone brightness down to avoid glare). Put one close and one farther away if you can.
+- `--camera-index 1` picks another webcam. `--width 640 --height 480` gives a lower resolution.
+  `--synthetic` uses a simulated camera with built-in tags (no webcam needed).
+- Many **laptop cameras ignore exposure/gain/brightness** from software. The calibrator detects
+  this ("has NO effect") and keeps those settings unchanged. The pipeline settings (decimate,
+  threads, etc.) are still tuned. A USB webcam usually gives you real exposure control.
+- Differences from real PhotonVision: there's no 3D pose (no camera calibration), so pose ambiguity
+  is not measured and pose iterations does nothing. Latency is the processing time only. Yaw and
+  pitch assume a 70 deg field of view.
+
+## Checklist at robotics
+
+1. Laptop on the robot network, robot **disabled**, PhotonVision UI working in a browser.
+2. `pv-autocal inspect <ip>` and check the camera names, ranges and live FPS look right.
+3. `pv-autocal probe <ip> --camera <name> --settings gain` (USB cameras), with a static scene.
+4. `pv-autocal calibrate <ip> --camera <name> --tags <ids>`. Read the report.
+5. If it looks good, run it again with `--apply`, or type the values into the UI.
+6. If something goes wrong: `pv-autocal restore backups\<latest>.json`.
+
+## Tests
+
+```powershell
+.venv\Scripts\python -m pytest
+```
+
+The tests use a fake PhotonVision server (`tests/fake_pv.py`), so no robot is needed.

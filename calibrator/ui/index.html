@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PV Auto-Calibrator</title>
+<style>
+:root {
+  --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f0f2f5; --text: #1c2026; --muted: #5d6673;
+  --border: #dde1e6; --accent: #2563eb; --accent-text: #ffffff; --ok: #15803d; --ok-bg: #e7f6ec;
+  --warn: #a16207; --warn-bg: #fdf5dc; --bad: #b91c1c; --bad-bg: #fdeaea; --changed: #fff4d6;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111418; --panel: #1a1e24; --panel-2: #222730; --text: #e6e9ee; --muted: #9aa3af;
+    --border: #2e343d; --accent: #4f8cff; --accent-text: #0b1020; --ok: #4ade80; --ok-bg: #12301d;
+    --warn: #facc15; --warn-bg: #3a3010; --bad: #f87171; --bad-bg: #3b1515; --changed: #3a3212;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 20px; background: var(--panel);
+  border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header .spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.pill.ok { color: var(--ok); background: var(--ok-bg); border-color: transparent; } .pill.ok .dot { background: var(--ok); }
+.pill.busy { color: var(--warn); background: var(--warn-bg); border-color: transparent; } .pill.busy .dot { background: var(--warn); }
+.pill.bad { color: var(--bad); background: var(--bad-bg); border-color: transparent; } .pill.bad .dot { background: var(--bad); }
+.layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 16px; padding: 16px 20px; max-width: 1500px; margin: 0 auto; }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; padding: 12px 16px; } }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; }
+.card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; font-weight: 650; }
+.card h3 { font-size: 15px; margin: 0 0 8px; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+input[type=text], input[type=number], select { width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--text); font: inherit; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.check { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--text); font-size: 14px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row > * { flex: 1; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+button { font: inherit; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel-2);
+  color: var(--text); cursor: pointer; white-space: nowrap; }
+button:hover:not(:disabled) { filter: brightness(1.06); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; font-weight: 600; }
+button.danger { background: var(--bad); color: #fff; border-color: transparent; font-weight: 600; }
+button.small { padding: 3px 9px; font-size: 12px; }
+.hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.muted { color: var(--muted); }
+.cams { display: flex; flex-direction: column; gap: 8px; }
+.cam { text-align: left; padding: 10px 12px; border-radius: 8px; white-space: normal; }
+.cam.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.cam .name { font-weight: 600; } .cam .sub { font-size: 12px; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+@media (max-width: 700px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; }
+.tile .k { font-size: 12px; color: var(--muted); } .tile .v { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
+.view { aspect-ratio: 16/10; background: #000; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  overflow: hidden; color: #aaa; font-size: 13px; text-align: center; padding: 0; }
+.view img { width: 100%; height: 100%; object-fit: contain; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.changed td { background: var(--changed); }
+.scroll { max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.scroll table th { position: sticky; top: 0; background: var(--panel); }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.badge.ok { background: var(--ok-bg); color: var(--ok); } .badge.bad { background: var(--bad-bg); color: var(--bad); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.progress { height: 10px; border-radius: 999px; background: var(--panel-2); overflow: hidden; border: 1px solid var(--border); }
+.progress > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.log { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; max-height: 260px; overflow: auto;
+  background: var(--panel-2); border-radius: 8px; padding: 8px 10px; margin: 0; }
+.compare { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+@media (max-width: 700px) { .compare { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.compare .tile .v { font-size: 17px; }
+.better { color: var(--ok); } .worse { color: var(--bad); }
+.notice { padding: 8px 12px; border-radius: 8px; background: var(--warn-bg); color: var(--warn); font-size: 13px; margin: 8px 0; }
+.notice.bad { background: var(--bad-bg); color: var(--bad); }
+.list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+.list .item { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 12px;
+  padding: 6px 8px; background: var(--panel-2); border-radius: 6px; }
+.tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+.tabs button.on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.empty { color: var(--muted); font-size: 13px; padding: 16px 0; text-align: center; }
+.hidden { display: none !important; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); max-width: min(640px, 92vw); z-index: 20;
+  background: var(--bad); color: #fff; padding: 10px 16px; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text);
+  padding: 18px 20px; max-width: 440px; width: 92vw; }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+details summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
+code { font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PhotonVision Auto-Calibrator</h1>
+  <span id="connPill" class="pill"><span class="dot"></span><span>Not connected</span></span>
+  <span id="jobPill" class="pill hidden"><span class="dot"></span><span></span></span>
+  <span class="spacer"></span>
+  <span class="muted" id="version"></span>
+</header>
+
+<div class="layout">
+  <!-- ===== sidebar ===== -->
+  <aside>
+    <section class="card">
+      <h2>1 · Connect</h2>
+      <label for="host">Team number, IP or hostname</label>
+      <div class="row">
+        <input id="host" type="text" placeholder="e.g. 5987 or photonvision.local" autocomplete="off">
+      </div>
+      <div class="hint" id="hostHint">Laptop must be on the robot's network.</div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="btnConnect">Connect</button>
+        <button id="btnDisconnect" class="hidden">Disconnect</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>No robot? Test mode</h2>
+      <div class="hint" style="margin-top:0">Runs a local PhotonVision stand-in with this computer's camera.</div>
+      <label for="tmSource">Camera</label>
+      <select id="tmSource">
+        <option value="0">USB / built-in camera 0</option>
+        <option value="1">USB camera 1</option>
+        <option value="2">USB camera 2</option>
+        <option value="synthetic">Simulated camera (no webcam)</option>
+      </select>
+      <div class="row" style="margin-top:10px">
+        <button id="btnTmStart">Start test mode</button>
+        <button id="btnTmStop" class="hidden">Stop test mode</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2 · Cameras</h2>
+      <div id="cams" class="cams"><div class="empty">Connect to see cameras</div></div>
+      <div class="hint" id="metrics"></div>
+    </section>
+
+    <section class="card">
+      <h2>History</h2>
+      <div class="tabs">
+        <button class="small on" data-tab="results">Results</button>
+        <button class="small" data-tab="backups">Backups</button>
+      </div>
+      <div id="histResults" class="list"></div>
+      <div id="histBackups" class="list hidden"></div>
+      <div class="hint">Backups are taken automatically before any change. Restore puts those values back.</div>
+    </section>
+  </aside>
+
+  <!-- ===== main ===== -->
+  <main>
+    <div id="welcome" class="card">
+      <h3>Welcome</h3>
+      <p class="muted" style="margin:0">Connect to your coprocessor (or start test mode), pick a camera, put an AprilTag in
+        view and press <b>Start calibration</b>. The tool tries about 50 combinations of camera and AprilTag settings,
+        then shows the best values. Nothing is kept unless you press <b>Apply</b>.</p>
+    </div>
+
+    <div id="camView" class="hidden">
+      <div class="tiles">
+        <div class="tile"><div class="k">FPS</div><div class="v" id="tFps">–</div></div>
+        <div class="tile"><div class="k">Latency p95</div><div class="v" id="tLat">–</div></div>
+        <div class="tile"><div class="k">Tags seen</div><div class="v" id="tTags">–</div></div>
+        <div class="tile"><div class="k">Coprocessor CPU</div><div class="v" id="tCpu">–</div></div>
+      </div>
+
+      <div class="two">
+        <section class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 id="camTitle" style="margin:0;flex:0 1 auto">Camera</h3>
+            <label class="check" style="flex:0 0 auto;margin:0"><input type="checkbox" id="showStream" checked> Live view</label>
+          </div>
+          <div class="view" id="view"><span>Live view off</span></div>
+          <div class="hint" id="viewHint">Annotated stream from PhotonVision. Paused during calibration so it doesn't slow the coprocessor.</div>
+        </section>
+
+        <section class="card">
+          <h2>3 · Calibrate</h2>
+          <label for="optTags">AprilTag IDs in view (optional)</label>
+          <input id="optTags" type="text" placeholder="e.g. 3, 7">
+          <div class="hint">Put one tag close and one far away. With IDs, false detections are caught and decision margin is tuned.</div>
+          <div class="grid2">
+            <div><label for="optSeconds">Seconds per test</label><input id="optSeconds" type="number" min="1" max="20" step="0.5" value="3"></div>
+            <div><label>Estimated time</label><div id="eta" style="padding:7px 0">~4 min</div></div>
+          </div>
+          <label class="check"><input type="checkbox" id="optPipeline" checked> Also tune AprilTag pipeline settings</label>
+          <label class="check"><input type="checkbox" id="optApply"> Apply the result automatically</label>
+          <details>
+            <summary>Targets & advanced</summary>
+            <div class="grid2">
+              <div><label for="optFps">Min FPS (% of camera mode)</label><input id="optFps" type="number" min="10" max="100" value="90"></div>
+              <div><label for="optLat">Max latency p95 (ms)</label><input id="optLat" type="number" min="5" max="500" value="30"></div>
+              <div><label for="optDet">Min detection (%)</label><input id="optDet" type="number" min="10" max="100" value="98"></div>
+              <div><label for="optSettle">Settle time (s)</label><input id="optSettle" type="number" min="0.2" max="10" step="0.1" value="1"></div>
+            </div>
+          </details>
+          <div class="row" style="margin-top:14px">
+            <button class="primary" id="btnCalibrate">Start calibration</button>
+            <button id="btnProbe" title="Find which part of the 0-100 gain/brightness range actually changes the image">Find gain range</button>
+            <button class="danger hidden" id="btnStop">Stop</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="card hidden" id="progressCard">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="margin:0;flex:0 1 auto" id="progTitle">Calibrating…</h3>
+          <span class="muted" id="progText" style="flex:0 0 auto"></span>
+        </div>
+        <div class="progress" style="margin:10px 0"><div id="progBar"></div></div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>#</th><th>Test</th><th class="num">FPS</th><th class="num">p95 ms</th><th class="num">Detect</th>
+              <th class="num">Jitter°</th><th class="num">Score</th><th>Result</th></tr></thead>
+            <tbody id="trials"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card hidden" id="resultCard">
+        <div class="row" style="justify-content:space-between">
+          <h3 style="margin:0;flex:0 1 auto" id="resTitle">Recommended settings</h3>
+          <span id="resBadge" style="flex:0 0 auto"></span>
+        </div>
+        <div id="resNotices"></div>
+        <div class="compare" id="resCompare"></div>
+        <table>
+          <thead><tr><th>Setting</th><th class="num">Current</th><th class="num">Recommended</th></tr></thead>
+          <tbody id="resTable"></tbody>
+        </table>
+        <div class="row" style="margin-top:14px">
+          <button class="primary" id="btnApply">Apply to PhotonVision</button>
+          <button id="btnCopy">Copy as text</button>
+        </div>
+        <div class="hint">Highlighted rows change. You can also type the values into the PhotonVision UI yourself.</div>
+      </section>
+
+      <section class="card hidden" id="probeCard">
+        <h3>Gain / brightness range</h3>
+        <div id="probeBody"></div>
+      </section>
+
+      <section class="card">
+        <h2>Camera settings & real ranges</h2>
+        <table>
+          <thead><tr><th>Setting</th><th class="num">Current</th><th>Range</th><th>Note</th></tr></thead>
+          <tbody id="ranges"></tbody>
+        </table>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0;flex:0 1 auto">Log</h2>
+        <button class="small" id="btnClearLog" style="flex:0 0 auto">Clear</button>
+      </div>
+      <pre class="log" id="log" style="margin-top:8px"></pre>
+    </section>
+  </main>
+</div>
+
+<dialog id="preflight">
+  <h3 style="margin-top:0">Before you start</h3>
+  <p class="muted" style="margin-top:0">The camera's settings will change many times for a few minutes.
+    They are backed up first and put back at the end (or if you press Stop).</p>
+  <label class="check"><input type="checkbox" class="pf"> Robot is <b>disabled</b></label>
+  <label class="check"><input type="checkbox" class="pf"> AprilTag(s) are in view of the camera</label>
+  <label class="check"><input type="checkbox" class="pf"> Camera and tags won't move during the test</label>
+  <div class="row" style="margin-top:14px">
+    <button id="pfCancel">Cancel</button>
+    <button class="primary" id="pfGo" disabled>Start</button>
+  </div>
+</dialog>
+
+<div id="toast" class="hidden"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? "–" : Number(v).toFixed(d);
+const pct = (v) => (v === null || v === undefined) ? "–" : (100 * v).toFixed(0) + "%";
+
+const S = { ws: null, connected: false, report: null, selected: null, job: null, jobKind: null,
+            trialCount: 0, planned: 0, startedAt: 0, lastResult: null, testmode: false, streamUrl: null };
+
+// ---------- persistence of form values (per browser, optional) ----------
+const saved = (() => { try { return JSON.parse(localStorage.getItem("pvac") || "{}"); } catch { return {}; } })();
+function save(k, v) { saved[k] = v; try { localStorage.setItem("pvac", JSON.stringify(saved)); } catch {} }
+for (const id of ["host", "optTags", "optSeconds", "optFps", "optLat", "optDet", "optSettle"]) {
+  if (saved[id] !== undefined) $(id).value = saved[id];
+  $(id).addEventListener("change", () => save(id, $(id).value));
+}
+
+// ---------- websocket ----------
+function connectWs() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  S.ws = ws;
+  ws.onmessage = (ev) => onMessage(JSON.parse(ev.data));
+  ws.onclose = () => { setConn(false, "UI server stopped. Restart it and reload."); setTimeout(connectWs, 2000); };
+}
+function send(cmd, extra = {}) {
+  if (!S.ws || S.ws.readyState !== 1) return toast("Not connected to the calibrator app. Is it still running?");
+  S.ws.send(JSON.stringify({ cmd, ...extra }));
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.add("hidden"), 6000);
+}
+
+// ---------- messages ----------
+function onMessage(m) {
+  switch (m.type) {
+    case "hello":
+      $("version").textContent = "v" + m.version;
+      setTestmode(m.testmode);
+      break;
+    case "status":
+      if (!m.connected) { S.report = null; setConn(false, m.lost ? "Connection lost" : null); renderCams(); renderCam(); break; }
+      S.report = m.report; S.host = m.host; setConn(true);
+      if (m.job && !S.job) setJob("running", m.job);
+      renderCams(); renderCam();
+      break;
+    case "log": appendLog(`[${m.t}] ${m.text}`); break;
+    case "error": toast(m.message); appendLog("! " + m.message); break;
+    case "job": setJob(m.state, m.kind, m.error); break;
+    case "plan": S.planned = m.planned; updateProgress(); break;
+    case "trial": addTrial(m); break;
+    case "result": showResult(m); break;
+    case "probe_result": showProbe(m); break;
+    case "files": renderFiles(m); break;
+    case "testmode": setTestmode(m.running); break;
+  }
+}
+
+function setConn(ok, msg) {
+  S.connected = ok;
+  const p = $("connPill");
+  p.className = "pill " + (ok ? "ok" : (msg ? "bad" : ""));
+  p.lastElementChild.textContent = ok ? `Connected · ${S.host}` : (msg || "Not connected");
+  $("btnConnect").classList.toggle("hidden", ok);
+  $("btnDisconnect").classList.toggle("hidden", !ok);
+  if (!ok) { $("camView").classList.add("hidden"); $("welcome").classList.remove("hidden"); }
+}
+
+function setTestmode(running) {
+  S.testmode = running;
+  $("btnTmStart").classList.toggle("hidden", running);
+  $("btnTmStop").classList.toggle("hidden", !running);
+  $("tmSource").disabled = running;
+}
+
+function setJob(state, kind, error) {
+  const running = state === "running";
+  S.job = running ? kind : null;
+  const p = $("jobPill");
+  p.classList.toggle("hidden", !running && state !== "error");
+  p.className = "pill " + (running ? "busy" : "bad") + (running || state === "error" ? "" : " hidden");
+  p.lastElementChild.textContent = running ? `${kind} running…` : `${kind} failed`;
+  $("btnStop").classList.toggle("hidden", !running);
+  for (const id of ["btnCalibrate", "btnProbe", "btnApply", "btnConnect", "btnDisconnect", "btnTmStart", "btnTmStop"]) $(id).disabled = running;
+  if (running && kind === "calibration") {
+    S.trialCount = 0; S.planned = 0; S.startedAt = Date.now();
+    $("trials").innerHTML = ""; $("progressCard").classList.remove("hidden");
+    $("progTitle").textContent = "Calibrating…"; $("resultCard").classList.add("hidden");
+    updateProgress();
+  }
+  if (!running && S.jobKind === "calibration") {
+    $("progTitle").textContent = { done: "Calibration finished", stopped: "Stopped — original settings restored",
+      error: "Calibration failed", warning: "Calibration finished with warnings" }[state] || "Finished";
+    if (state === "done" || state === "warning") $("progBar").style.width = "100%";
+  }
+  if (!running && error) toast(error);
+  if (!running && state === "done" && kind === "apply") toast2("Settings applied and verified.");
+  S.jobKind = kind;
+  syncStream();
+}
+function toast2(msg) { const t = $("toast"); t.style.background = "var(--ok)"; toast(msg); setTimeout(() => t.style.background = "", 6000); }
+
+// ---------- cameras ----------
+function cams() { return (S.report && S.report.cameras) || []; }
+function renderCams() {
+  const box = $("cams");
+  const list = cams();
+  if (!S.connected) { box.innerHTML = '<div class="empty">Connect to see cameras</div>'; $("metrics").textContent = ""; return; }
+  if (!list.length) { box.innerHTML = '<div class="empty">No cameras configured in PhotonVision</div>'; return; }
+  if (!S.selected || !list.find(c => c.uniqueName === S.selected)) S.selected = list[0].uniqueName;
+  box.innerHTML = list.map(c => {
+    const vm = c.videoMode || {}, l = c.live;
+    const live = l ? `${fmt(l.fps_mean, 0)} fps · ${fmt(l.latency_p95_ms, 0)} ms · tags ${l.tag_ids.length ? l.tag_ids.join(",") : "none"}` : "no results";
+    return `<button class="cam ${c.uniqueName === S.selected ? "sel" : ""}" data-cam="${esc(c.uniqueName)}">
+      <div class="name">${esc(c.nickname)} <span class="muted" style="font-weight:400">· ${c.csi ? "CSI" : "USB"}</span></div>
+      <div class="sub">${esc(c.pipelineType)} · ${vm.width || "?"}×${vm.height || "?"} @ ${vm.fps || "?"} fps</div>
+      <div class="sub">${c.connected === false ? "⚠ disconnected" : live}</div></button>`;
+  }).join("");
+  const m = S.report.metrics || {};
+  $("metrics").textContent = m.cpuUtil !== undefined ? `Coprocessor: CPU ${fmt(m.cpuUtil, 0)}%` +
+    (m.cpuTemp ? ` · ${fmt(m.cpuTemp, 0)} °C` : "") + (m.ramUtil !== undefined ? ` · RAM ${fmt(m.ramUtil, 0)}%` : "") : "";
+}
+$("cams").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cam]"); if (!b) return;
+  S.selected = b.dataset.cam; renderCams(); renderCam();
+});
+
+function renderCam() {
+  const c = cams().find(x => x.uniqueName === S.selected);
+  $("camView").classList.toggle("hidden", !c);
+  $("welcome").classList.toggle("hidden", !!c);
+  if (!c) { syncStream(); return; }
+  const l = c.live, m = S.report.metrics || {};
+  $("camTitle").textContent = c.nickname;
+  $("tFps").textContent = l ? fmt(l.fps_mean, 0) : "–";
+  $("tLat").textContent = l ? fmt(l.latency_p95_ms, 0) + " ms" : "–";
+  $("tTags").textContent = l ? (l.tag_ids.length ? l.tag_ids.join(", ") : "none") : "–";
+  $("tCpu").textContent = m.cpuUtil !== undefined ? fmt(m.cpuUtil, 0) + "%" + (m.cpuTemp ? ` · ${fmt(m.cpuTemp, 0)}°` : "") : "–";
+  const rows = [...(c.cameraSettings || []), ...(c.aprilTagSettings || [])].map(r => {
+    let range = r.supported ? `${fmt(r.min, r.min % 1 ? 1 : 0)} – ${fmt(r.max, r.max % 1 ? 1 : 0)}` : "unsupported";
+    if (r.supported && r.scale === "log") range += " (log)";
+    if (r.supported && !r.range_known) range += " · probe";
+    return `<tr><td>${esc(r.label)}</td><td class="num">${esc(typeof r.current === "number" ? +r.current.toFixed(2) : r.current)}</td>
+      <td>${esc(range)}</td><td class="muted">${esc(r.note)}</td></tr>`;
+  });
+  $("ranges").innerHTML = rows.join("");
+  $("btnProbe").classList.toggle("hidden", !(c.cameraSettings || []).some(r => r.key === "cameraGain" && r.supported && !r.range_known));
+  if (c.pipelineType !== "AprilTag") {
+    $("btnCalibrate").title = "The active pipeline must be an AprilTag pipeline";
+  }
+  updateEta();
+  syncStream();
+}
+
+function syncStream() {
+  const c = cams().find(x => x.uniqueName === S.selected);
+  const want = c && $("showStream").checked && !S.job && c.outputStreamPort
+    ? `http://${S.host === "localhost" ? location.hostname : S.host}:${c.outputStreamPort}/stream.mjpg` : null;
+  if (want === S.streamUrl) return;
+  S.streamUrl = want;
+  const v = $("view");
+  if (want) { v.innerHTML = `<img alt="Camera stream" src="${esc(want)}">`; }
+  else { v.innerHTML = `<span>${S.job ? "Live view paused while " + esc(S.job) + " runs" : "Live view off"}</span>`; }
+}
+$("showStream").addEventListener("change", syncStream);
+
+// ---------- calibrate ----------
+function options() {
+  return { tags: $("optTags").value, seconds: +$("optSeconds").value || 3, settle: +$("optSettle").value || 1,
+    pipeline: $("optPipeline").checked, apply: $("optApply").checked,
+    min_fps_ratio: (+$("optFps").value || 90) / 100, max_latency: +$("optLat").value || 30,
+    min_detect: (+$("optDet").value || 98) / 100 };
+}
+function updateEta() {
+  const o = options();
+  const n = 40 + (o.pipeline ? 18 : 0) - (o.tags.trim() ? 0 : 5);
+  const sec = n * (o.seconds + o.settle + 0.4);
+  $("eta").textContent = `~${Math.max(1, Math.round(sec / 60))} min per camera`;
+}
+for (const id of ["optSeconds", "optSettle", "optPipeline", "optTags"]) $(id).addEventListener("input", updateEta);
+
+$("btnCalibrate").onclick = () => {
+  const c = cams().find(x => x.uniqueName === S.selected);
+  if (!c) return toast("Pick a camera first.");
+  if (c.pipelineType !== "AprilTag") return toast("Switch this camera to an AprilTag pipeline in PhotonVision first.");
+  for (const b of document.querySelectorAll(".pf")) b.checked = false;
+  $("pfGo").disabled = true;
+  $("preflight").showModal();
+};
+document.querySelectorAll(".pf").forEach(b => b.addEventListener("change", () => {
+  $("pfGo").disabled = ![...document.querySelectorAll(".pf")].every(x => x.checked);
+}));
+$("pfCancel").onclick = () => $("preflight").close();
+$("pfGo").onclick = () => { $("preflight").close(); send("calibrate", { camera: S.selected, options: options() }); };
+$("btnStop").onclick = () => send("stop");
+$("btnProbe").onclick = () => {
+  if (!confirm("Point the camera at a still, evenly lit scene. Exposure and gain will change for about a minute, then be restored. Continue?")) return;
+  send("probe", { camera: S.selected, settings: ["gain"] });
+};
+
+function updateProgress() {
+  const planned = Math.max(S.planned, S.trialCount, 1);
+  const frac = Math.min(S.trialCount / planned, 0.99);
+  $("progBar").style.width = (100 * frac).toFixed(1) + "%";
+  let eta = "";
+  if (S.trialCount > 1) {
+    const per = (Date.now() - S.startedAt) / S.trialCount;
+    const left = Math.max(0, planned - S.trialCount) * per / 1000;
+    eta = ` · about ${left >= 60 ? Math.round(left / 60) + " min" : Math.round(left) + " s"} left`;
+  }
+  $("progText").textContent = `test ${S.trialCount} of ~${planned}${eta}`;
+}
+function addTrial(t) {
+  S.trialCount = t.n; S.planned = t.planned; updateProgress();
+  const tr = document.createElement("tr");
+  const why = (t.violations || []).join("; ");
+  tr.innerHTML = `<td class="num">${t.n}</td><td>${esc(t.label)}</td><td class="num">${fmt(t.fps, 1)}</td>
+    <td class="num">${fmt(t.latency_p95, 1)}</td><td class="num">${pct(t.detect)}</td><td class="num">${fmt(t.jitter, 3)}</td>
+    <td class="num">${t.feasible ? fmt(t.score, 1) : "–"}</td>
+    <td>${t.feasible ? '<span class="badge ok">ok</span>' : `<span class="badge bad" title="${esc(why)}">✗ ${esc(why.split(";")[0])}</span>`}</td>`;
+  $("trials").prepend(tr);
+}
+
+// ---------- results ----------
+function cmp(label, before, after, f, higherBetter, unit = "") {
+  const b = f(before), a = f(after);
+  let cls = "";
+  if (typeof before === "number" && typeof after === "number" && b !== a) {
+    cls = ((after > before) === higherBetter) ? "better" : "worse";
+  }
+  return `<div class="tile"><div class="k">${label}</div><div class="v"><span class="muted">${b}</span> → <span class="${cls}">${a}${unit}</span></div></div>`;
+}
+function showResult(r) {
+  S.lastResult = r;
+  $("resultCard").classList.remove("hidden");
+  $("resTitle").textContent = `Recommended settings · ${r.nickname}`;
+  const ok = r.after.feasible;
+  $("resBadge").innerHTML = r.applied ? '<span class="badge ok">applied</span>'
+    : ok ? '<span class="badge ok">meets all targets</span>' : '<span class="badge warn">closest possible</span>';
+  let notes = "";
+  if (!ok) notes += `<div class="notice bad">No combination met every target: ${esc(r.after.violations.join("; "))}.` +
+    (r.after.violations.some(v => v.startsWith("FPS")) ? " FPS is probably limited by the coprocessor at this resolution (this tool doesn't change resolution)." : "") + "</div>";
+  if (r.ignored && r.ignored.length) notes += `<div class="notice">This camera ignored: ${esc(r.ignored.map(k => r.labels[k] || k).join(", "))}. Those were left unchanged.</div>`;
+  notes += `<div class="hint">Tags used for scoring: ${esc(r.tags.join(", ") || "none")}</div>`;
+  $("resNotices").innerHTML = notes;
+  $("resCompare").innerHTML =
+    cmp("FPS", r.before.fps, r.after.fps, v => fmt(v, 0), true) +
+    cmp("Latency p95", r.before.latency_p95, r.after.latency_p95, v => fmt(v, 0), false, " ms") +
+    cmp("Detection", r.before.detect, r.after.detect, pct, true) +
+    cmp("Jitter", r.before.jitter, r.after.jitter, v => fmt(v, 3), false, "°");
+  const show = (v) => typeof v === "number" ? +v.toFixed(2) : String(v);
+  $("resTable").innerHTML = Object.entries(r.labels).filter(([k]) => k in r.recommended).map(([k, label]) => {
+    const a = r.original[k], b = r.recommended[k];
+    const changed = show(a) !== show(b);
+    return `<tr class="${changed ? "changed" : ""}"><td>${esc(label)}</td><td class="num">${esc(show(a))}</td>
+      <td class="num"><b>${esc(show(b))}</b></td></tr>`;
+  }).join("");
+  $("btnApply").classList.toggle("hidden", !!r.applied);
+}
+$("btnApply").onclick = () => {
+  const r = S.lastResult; if (!r) return;
+  if (!confirm(`Write these settings to '${r.nickname}' and keep them? The current values are backed up first.`)) return;
+  send("apply", { result: r });
+};
+$("btnCopy").onclick = async () => {
+  const r = S.lastResult; if (!r) return;
+  const show = (v) => typeof v === "number" ? +v.toFixed(2) : String(v);
+  const lines = [`Recommended PhotonVision settings for ${r.nickname} (${r.host})`];
+  for (const [k, label] of Object.entries(r.labels)) if (k in r.recommended)
+    lines.push(`${label}: ${show(r.recommended[k])}${show(r.original[k]) !== show(r.recommended[k]) ? `   (was ${show(r.original[k])})` : ""}`);
+  lines.push(`FPS ${fmt(r.before.fps, 0)} -> ${fmt(r.after.fps, 0)}, latency p95 ${fmt(r.before.latency_p95, 0)} -> ${fmt(r.after.latency_p95, 0)} ms, detection ${pct(r.before.detect)} -> ${pct(r.after.detect)}`);
+  try { await navigator.clipboard.writeText(lines.join("\n")); toast2("Copied."); } catch { toast("Copy failed; select the table instead."); }
+};
+
+function showProbe(p) {
+  $("probeCard").classList.remove("hidden");
+  const rows = Object.values(p.results || {}).map(r => {
+    const label = r.key === "cameraGain" ? "Gain" : r.key === "cameraBrightness" ? "Brightness" : r.key;
+    const range = r.responds ? `<b>${r.effective_min} – ${r.effective_max}</b> (values outside this change nothing)` : "no effect on the image";
+    return `<tr><td>${esc(label)}</td><td>${range}</td><td class="muted">${esc((r.notes || []).join("; "))}</td></tr>`;
+  });
+  $("probeBody").innerHTML = `<table><thead><tr><th>Setting</th><th>Useful range</th><th>Notes</th></tr></thead><tbody>${rows.join("")}</tbody></table>
+    <div class="hint">Calibration will search only inside this range. Measured ${esc(p.probedAt || "")} on ${esc(p.nickname || "")}.</div>`;
+}
+
+// ---------- history ----------
+function renderFiles(m) {
+  const when = (f) => esc(f.when || new Date(f.mtime * 1000).toLocaleString());
+  $("histResults").innerHTML = (m.results || []).map(f => `<div class="item"><span><b>${esc(f.nickname)}</b> · ${esc(f.host)}<br><span class="muted">${when(f)}</span></span>
+    <button class="small" data-apply="${esc(f.file)}">Apply</button></div>`).join("") || '<div class="empty">No calibrations yet</div>';
+  $("histBackups").innerHTML = (m.backups || []).map(f => `<div class="item"><span><b>${esc(f.nickname)}</b> · ${esc(f.host)}<br><span class="muted">${when(f)}</span></span>
+    <button class="small" data-restore="${esc(f.file)}">Restore</button></div>`).join("") || '<div class="empty">No backups yet</div>';
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  $("histResults").classList.toggle("hidden", b.dataset.tab !== "results");
+  $("histBackups").classList.toggle("hidden", b.dataset.tab !== "backups");
+});
+document.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-apply]"), r = e.target.closest("[data-restore]");
+  if (a && confirm(`Apply the recommended settings from ${a.dataset.apply}?`)) send("apply_file", { file: a.dataset.apply });
+  if (r && confirm(`Put back the settings saved in ${r.dataset.restore}?`)) send("restore", { file: r.dataset.restore });
+});
+
+// ---------- connect / test mode ----------
+function resolveHost(v) {
+  v = v.trim();
+  if (/^\d{1,5}$/.test(v)) { const n = v.padStart(4, "0"); return `10.${+n.slice(0, -2)}.${+n.slice(-2)}.11`; }
+  return v;
+}
+$("host").addEventListener("input", () => {
+  const v = $("host").value.trim();
+  $("hostHint").textContent = /^\d{1,5}$/.test(v) ? `Team ${v} → ${resolveHost(v)} (PhotonVision's usual static IP)` : "Laptop must be on the robot's network.";
+});
+$("host").addEventListener("keydown", (e) => { if (e.key === "Enter") $("btnConnect").click(); });
+$("btnConnect").onclick = () => { appendLog(`Connecting to ${resolveHost($("host").value)}…`); send("connect", { host: resolveHost($("host").value) }); };
+$("btnDisconnect").onclick = () => send("disconnect");
+$("btnTmStart").onclick = () => {
+  const v = $("tmSource").value;
+  appendLog("Starting test mode…");
+  send("testmode_start", v === "synthetic" ? { synthetic: true } : { index: +v });
+};
+$("btnTmStop").onclick = () => send("testmode_stop");
+
+// ---------- log ----------
+function appendLog(line) {
+  const el = $("log");
+  const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  el.textContent += line + "\n";
+  if (el.textContent.length > 200000) el.textContent = el.textContent.slice(-150000);
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+$("btnClearLog").onclick = () => { $("log").textContent = ""; };
+
+$("host").dispatchEvent(new Event("input"));
+updateEta();
+connectWs();
+</script>
+</body>
+</html>
