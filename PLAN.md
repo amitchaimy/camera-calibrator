@@ -42,5 +42,8 @@ T. Test mode ✅ — `pv-autocal testmode`: local PhotonVision stand-in (same we
    detector (robotpy-apriltag; pupil-apriltags' Windows wheel is missing pthreadVC2.dll).
    The calibrator now detects camera settings that the camera ignores, and re-measures a failed
    confirmation run once.
-5. Wizard (tag placements near/far/angled, worst-case scoring) + JSON/HTML report.
+5. **Done:** wizard (`--positions N` / Positions in the UI). Candidates around the 1-scene winner are measured at
+   every position (far, angled, other light, close), and the pick is max-min (best worst position).
+   Also done: decimate limited to 1-2, worst-tag detection target, search with sensitive detector
+   settings when a tag is missed, and advice when a tag can't be found.
 6. Final validation with all cameras running together.

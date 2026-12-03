@@ -11,6 +11,8 @@ the web UI uses (`ws://<coprocessor>:5800/websocket_data`), so it works on any b
 3. Double-click **`Start Calibrator.bat`**. Your browser opens the calibrator.
 4. Type the team number (e.g. `5987` → `10.59.87.11`) or the coprocessor's IP, and press **Connect**.
 5. Pick a camera, put one tag close and one far away, enter their IDs and press **Start calibration**.
+   With **Positions** set to 3 (the default), the page then asks you to move the tag twice (far, then a
+   steep angle). The settings that work in the **worst** position are picked.
 6. Check the recommended values. Press **Apply to PhotonVision**, or type the values in yourself.
 
 No robot? In the UI, use **Test mode** to run with this computer's camera, or with a simulated one.
@@ -84,6 +86,20 @@ why (usually: too few pixels at this resolution). It then prints old -> recommen
 - Useful flags: `--no-pipeline`, `--seconds 5` (longer, steadier trials), `--max-latency 40`,
   `--min-fps-ratio 0.8`.
 - Needs only the coprocessor + camera (uses PhotonVision's websocket, not NetworkTables/roboRIO).
+
+### Several positions (wizard)
+
+```powershell
+.venv\Scripts\pv-autocal calibrate 10.TE.AM.11 --camera front --tags 3,7 --positions 3
+```
+
+One scene isn't the whole field. After the normal search, about 12 candidate settings are built around
+the winner: shorter and longer exposure, more and less gain, decimate 1/2, the most sensitive
+detector settings, and a lower decision margin. All of them are measured here, then you're asked to
+move the tag or robot (far, steep angle, other lighting, close...) and they're measured again at each
+position. The pick is the candidate whose **worst** position scores best. Type the tag IDs visible at
+each position, or `done` to finish early. A position where no tag is seen is left out, with a warning.
+About 1 minute per position.
 
 ## Test mode (no robot: your computer + a USB webcam)
 

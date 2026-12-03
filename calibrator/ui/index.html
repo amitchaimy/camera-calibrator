@@ -76,6 +76,7 @@ tr.changed td { background: var(--changed); }
 .scroll table th { position: sticky; top: 0; background: var(--panel); }
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .badge.ok { background: var(--ok-bg); color: var(--ok); } .badge.bad { background: var(--bad-bg); color: var(--bad); }
+.card.wizard { border: 2px solid var(--accent); }
 .badge.warn { background: var(--warn-bg); color: var(--warn); }
 .progress { height: 10px; border-radius: 999px; background: var(--panel-2); overflow: hidden; border: 1px solid var(--border); }
 .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
@@ -198,6 +199,16 @@ code { font-family: var(--mono); font-size: 12px; }
             <div><label for="optSeconds">Seconds per test</label><input id="optSeconds" type="number" min="1" max="20" step="0.5" value="3"></div>
             <div><label>Estimated time</label><div id="eta" style="padding:7px 0">~4 min</div></div>
           </div>
+          <label for="optPositions">Positions</label>
+          <select id="optPositions">
+            <option value="1">1 · only this scene</option>
+            <option value="2">2 · this scene + far</option>
+            <option value="3" selected>3 · + steep angle (recommended)</option>
+            <option value="4">4 · + different lighting</option>
+            <option value="5">5 · + close / edge of image</option>
+          </select>
+          <div class="hint">With more than one, after the search you move the tag (or robot) a few times and the settings
+            that work in the <b>worst</b> position are picked. Each position takes about a minute.</div>
           <label class="check"><input type="checkbox" id="optPipeline" checked> Also tune AprilTag pipeline settings</label>
           <label class="check"><input type="checkbox" id="optApply"> Apply the result automatically</label>
           <details>
@@ -216,6 +227,19 @@ code { font-family: var(--mono); font-size: 12px; }
           </div>
         </section>
       </div>
+
+      <section class="card hidden wizard" id="wizardCard">
+        <h3 style="margin-top:0" id="wzTitle">Move to the next position</h3>
+        <p id="wzText" style="margin-top:0"></p>
+        <p class="muted" style="margin-top:0">Move the tag or the robot, check it in the live view, keep everything
+          still, then press <b>Continue</b>. The camera keeps the test settings until you do.</p>
+        <label for="wzTags">AprilTag IDs in view at this position (empty = any tag)</label>
+        <input id="wzTags" type="text" placeholder="e.g. 3">
+        <div class="row" style="margin-top:12px">
+          <button class="primary" id="wzGo">Continue</button>
+          <button id="wzFinish" title="Pick the best settings from the positions measured so far">Finish with these positions</button>
+        </div>
+      </section>
 
       <section class="card hidden" id="progressCard">
         <div class="row" style="justify-content:space-between">
@@ -239,6 +263,7 @@ code { font-family: var(--mono); font-size: 12px; }
         </div>
         <div id="resNotices"></div>
         <div class="compare" id="resCompare"></div>
+        <div id="resPositions"></div>
         <table>
           <thead><tr><th>Setting</th><th class="num">Current</th><th class="num">Recommended</th></tr></thead>
           <tbody id="resTable"></tbody>
@@ -345,6 +370,8 @@ function onMessage(m) {
     case "probe_result": showProbe(m); break;
     case "files": renderFiles(m); break;
     case "testmode": setTestmode(m.running); break;
+    case "wizard_step": showWizard(m); break;
+    case "wizard_done": hideWizard(); break;
   }
 }
 
@@ -445,7 +472,7 @@ function renderCam() {
 
 function syncStream() {
   const c = cams().find(x => x.uniqueName === S.selected);
-  const want = c && $("showStream").checked && !S.job && c.outputStreamPort
+  const want = c && $("showStream").checked && (!S.job || S.wizard) && c.outputStreamPort
     ? `http://${S.host === "localhost" ? location.hostname : S.host}:${c.outputStreamPort}/stream.mjpg` : null;
   if (want === S.streamUrl) return;
   S.streamUrl = want;
@@ -458,17 +485,44 @@ $("showStream").addEventListener("change", syncStream);
 // ---------- calibrate ----------
 function options() {
   return { tags: $("optTags").value, seconds: +$("optSeconds").value || 3, settle: +$("optSettle").value || 1,
-    pipeline: $("optPipeline").checked, apply: $("optApply").checked,
+    pipeline: $("optPipeline").checked, apply: $("optApply").checked, positions: +$("optPositions").value || 1,
     min_fps_ratio: (+$("optFps").value || 90) / 100, max_latency: +$("optLat").value || 30,
     min_detect: (+$("optDet").value || 98) / 100 };
 }
 function updateEta() {
   const o = options();
-  const n = 40 + (o.pipeline ? 18 : 0) - (o.tags.trim() ? 0 : 5);
+  const n = 40 + (o.pipeline ? 18 : 0) - (o.tags.trim() ? 0 : 5) + (o.positions > 1 ? 12 * o.positions : 0);
   const sec = n * (o.seconds + o.settle + 0.4);
-  $("eta").textContent = `~${Math.max(1, Math.round(sec / 60))} min per camera`;
+  $("eta").textContent = `~${Math.max(1, Math.round(sec / 60))} min` + (o.positions > 1 ? " + moving the tag" : " per camera");
 }
-for (const id of ["optSeconds", "optSettle", "optPipeline", "optTags"]) $(id).addEventListener("input", updateEta);
+for (const id of ["optSeconds", "optSettle", "optPipeline", "optTags", "optPositions"]) $(id).addEventListener("input", updateEta);
+$("optPositions").value = saved.positions || "3";
+$("optPositions").addEventListener("change", () => save("positions", $("optPositions").value));
+
+// ---------- multi-position wizard ----------
+function showWizard(m) {
+  if (!S.wizard) S.wizardSince = Date.now();
+  S.wizard = m;
+  $("wzTitle").textContent = `Position ${m.position} of ${m.of}`;
+  $("wzText").textContent = m.suggestion;
+  $("wzTags").value = (m.tags || []).join(", ");
+  $("wizardCard").classList.remove("hidden");
+  $("wizardCard").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("progTitle").textContent = "Waiting for you to move the tag…";
+  syncStream();
+  const t = $("toast"); t.style.background = "var(--accent)"; t.style.color = "var(--accent-text)";
+  toast(`Move to position ${m.position}: ${m.suggestion}`);
+  setTimeout(() => { t.style.background = ""; t.style.color = ""; }, 6000);
+}
+function hideWizard() {
+  if (S.wizard && S.wizardSince) S.startedAt += Date.now() - S.wizardSince;  // don't count waiting in the ETA
+  S.wizard = null;
+  $("wizardCard").classList.add("hidden");
+  if (S.job) $("progTitle").textContent = "Calibrating…";
+  syncStream();
+}
+$("wzGo").onclick = () => send("wizard", { action: "continue", tags: $("wzTags").value });
+$("wzFinish").onclick = () => send("wizard", { action: "finish" });
 
 $("btnCalibrate").onclick = () => {
   const c = cams().find(x => x.uniqueName === S.selected);
@@ -508,7 +562,7 @@ function addTrial(t) {
   tr.innerHTML = `<td class="num">${t.n}</td><td>${esc(t.label)}</td><td class="num">${fmt(t.fps, 1)}</td>
     <td class="num">${fmt(t.latency_p95, 1)}</td><td class="num">${pct(t.detect)}</td><td class="num">${fmt(t.jitter, 3)}</td>
     <td class="num">${t.feasible ? fmt(t.score, 1) : "–"}</td>
-    <td>${t.feasible ? '<span class="badge ok">ok</span>' : `<span class="badge bad" title="${esc(why)}">✗ ${esc(why.split(";")[0])}</span>`}</td>`;
+    <td>${t.feasible === null ? '<span class="muted">measured</span>' : t.feasible ? '<span class="badge ok">ok</span>' : `<span class="badge bad" title="${esc(why)}">✗ ${esc(why.split(";")[0])}</span>`}</td>`;
   $("trials").prepend(tr);
 }
 
@@ -532,6 +586,13 @@ function showResult(r) {
   if (!ok) notes += `<div class="notice bad">No combination met every target: ${esc(r.after.violations.join("; "))}.` +
     (r.after.violations.some(v => v.startsWith("FPS")) ? " FPS is probably limited by the coprocessor at this resolution (this tool doesn't change resolution)." : "") + "</div>";
   if (r.ignored && r.ignored.length) notes += `<div class="notice">This camera ignored: ${esc(r.ignored.map(k => r.labels[k] || k).join(", "))}. Those were left unchanged.</div>`;
+  const P = r.positions || [];
+  $("resPositions").innerHTML = P.length ? `<h3>Every position (chosen settings)</h3><table><thead><tr><th>Position</th><th>Tags</th>
+    <th class="num">Detect</th><th class="num">Worst tag</th><th class="num">FPS</th><th class="num">p95 ms</th><th>Result</th></tr></thead><tbody>` +
+    P.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.tags.join(", ") || "any")}</td><td class="num">${pct(p.detect)}</td>
+      <td class="num">${pct(p.worst_tag)}</td><td class="num">${fmt(p.fps, 0)}</td><td class="num">${fmt(p.latency_p95, 0)}</td>
+      <td>${p.feasible ? '<span class="badge ok">ok</span>' : `<span class="badge bad">✗ ${esc((p.violations || [])[0] || "")}</span>`}</td></tr>`).join("") +
+    "</tbody></table>" : "";
   for (const a of (r.advice || [])) notes += `<div class="notice">${esc(a)}</div>`;
   const perTag = (m) => Object.entries(m.tag_detect || {}).map(([t, v]) => `tag ${t}: ${pct(v)}`).join(", ");
   notes += `<div class="hint">Tags used for scoring: ${esc(r.tags.join(", ") || "none")}` +

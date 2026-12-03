@@ -46,6 +46,8 @@ class UIServer:
         self.testmode_task: asyncio.Task | None = None
         self.testmode_info: dict[str, Any] | None = None
         self._status_task: asyncio.Task | None = None
+        self.wizard_wait: asyncio.Future | None = None
+        self.wizard_step: dict[str, Any] | None = None
 
     # ---------- plumbing ----------
     def _http(self, connection, request):
@@ -151,6 +153,18 @@ class UIServer:
         self.job_kind = kind
         self.job = asyncio.create_task(runner())
 
+    async def wait_for_user(self, step: dict[str, Any]) -> dict[str, Any]:
+        """Multi-position wizard: ask the browser to move to the next position and wait."""
+        fut = asyncio.get_running_loop().create_future()
+        self.wizard_wait, self.wizard_step = fut, step
+        try:
+            await self.send_all(step)
+            self.log(f"Waiting: move to position {step['position']} of {step['of']}, then press Continue")
+            return await fut
+        finally:
+            self.wizard_wait, self.wizard_step = None, None
+            await self.send_all({"type": "wizard_done"})
+
     def _need_target(self) -> tuple[str, int]:
         if not self.target:
             raise CalibrationError("Connect to PhotonVision first.")
@@ -173,10 +187,18 @@ class UIServer:
                                expected_tags=tags or None, tune_pipeline=bool(o.get("pipeline", True)),
                                fps_ratio=float(o.get("min_fps_ratio", 0.9)),
                                max_latency_ms=float(o.get("max_latency", 30)),
-                               min_detect_rate=float(o.get("min_detect", 0.98)))
+                               min_detect_rate=float(o.get("min_detect", 0.98)),
+                               positions=max(1, min(int(o.get("positions") or 1), 6)))
             cam = msg.get("camera")
             self._start_job("calibration", lambda: run_calibrate(
-                host, port, cam, cfg, bool(o.get("apply")), log=self.log, on_event=self.emit))
+                host, port, cam, cfg, bool(o.get("apply")), log=self.log, on_event=self.emit,
+                wait_for_user=self.wait_for_user))
+        elif cmd == "wizard":
+            fut = self.wizard_wait
+            if not fut or fut.done():
+                raise CalibrationError("The calibration isn't waiting for a new position.")
+            tags = [int(t) for t in str(msg.get("tags") or "").replace(" ", "").split(",") if t.strip().isdigit()]
+            fut.set_result({"action": msg.get("action") or "continue", "tags": tags})
         elif cmd == "probe":
             host, port = self._need_target()
             keys = msg.get("settings") or ["gain"]
@@ -289,6 +311,8 @@ class UIServer:
                                       "testmode": bool(self.testmode_task and not self.testmode_task.done()),
                                       "target": self.target}))
             await self.send_files()
+            if self.wizard_step:  # page reloaded while the wizard waits
+                await ws.send(json.dumps(self.wizard_step))
             async for raw in ws:
                 try:
                     msg = json.loads(raw)

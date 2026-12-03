@@ -45,6 +45,9 @@ def main(argv: list[str] | None = None) -> int:
     ca.add_argument("--min-fps-ratio", type=float, default=0.9, help="required FPS / video mode FPS")
     ca.add_argument("--max-latency", type=float, default=30.0, help="max p95 latency in ms")
     ca.add_argument("--min-detect", type=float, default=0.98, help="required detection rate 0-1")
+    ca.add_argument("--positions", type=int, default=1,
+                    help="multi-position wizard: after the search, check the best candidates at N "
+                         "positions (far, angled, other light...) and pick what works in the worst one")
     ca.add_argument("--port", type=int, default=DEFAULT_PORT)
 
     tm = sub.add_parser("testmode", help="run a local PhotonVision stand-in with this computer's USB "
@@ -87,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
             tags = {int(t) for t in args.tags.split(",") if t.strip()} if args.tags else None
             cfg = SearchConfig(settle_s=args.settle, duration_s=args.seconds, expected_tags=tags,
                                tune_pipeline=not args.no_pipeline, fps_ratio=args.min_fps_ratio,
-                               max_latency_ms=args.max_latency, min_detect_rate=args.min_detect)
+                               max_latency_ms=args.max_latency, min_detect_rate=args.min_detect,
+                               positions=max(1, args.positions))
             return asyncio.run(run_calibrate(args.host, args.port, args.camera, cfg, args.apply))
         if args.cmd == "testmode":
             return run_testmode(args)

@@ -45,6 +45,7 @@ class SearchConfig:
     min_detect_rate: float = 0.98
     exposure_points: int = 8
     decimate_values: tuple[int, ...] = (1, 2)  # higher decimation loses far tags
+    positions: int = 1  # >1: multi-position wizard (see wizard.py)
 
 
 # Pipeline settings that give the detector the best chance to find a small/far tag.
@@ -367,7 +368,7 @@ def _metrics(t: TrialResult, expected: set[int]) -> dict[str, Any]:
 
 
 async def run_calibrate(host: str, port: int, camera: str | None, cfg: SearchConfig, apply: bool,
-                        log=print, on_event=None) -> int:
+                        log=print, on_event=None, wait_for_user=None) -> int:
     on_event = on_event or (lambda e: None)
     client = PhotonVisionClient(host, port)
     await client.connect()
@@ -392,6 +393,11 @@ async def run_calibrate(host: str, port: int, camera: str | None, cfg: SearchCon
             async with SettingsGuard(client, cam, log=log) as guard:
                 cal = Calibrator(client, guard, cam, cfg, log, on_event)
                 baseline, final = await cal.run()
+                positions: list[dict[str, Any]] = []
+                if cfg.positions > 1:
+                    from .wizard import console_wait_for_user, run_positions
+                    final, positions = await run_positions(cal, final, cfg.positions,
+                                                           wait_for_user or console_wait_for_user, log, on_event)
                 report = render_report(cam, guard.original, baseline, final, cal.expected, cal.ignored,
                                        cal.advice)
                 log(report)
@@ -402,6 +408,7 @@ async def run_calibrate(host: str, port: int, camera: str | None, cfg: SearchCon
                     "host": host, "port": port, "pipelineIndex": guard.pipeline_index,
                     "original": guard.original, "recommended": final.settings,
                     "labels": LABELS, "ignored": sorted(cal.ignored), "tags": sorted(cal.expected), "advice": cal.advice,
+                    "positions": positions,
                     "before": _metrics(baseline, cal.expected), "after": _metrics(final, cal.expected),
                     "path": str(path), "applied": False,
                 }
@@ -409,7 +416,8 @@ async def run_calibrate(host: str, port: int, camera: str | None, cfg: SearchCon
                     "host": host, "port": port, "uniqueName": cam["uniqueName"], "nickname": cam.get("nickname"),
                     "pipelineIndex": guard.pipeline_index,
                     "at": time.strftime("%Y-%m-%d %H:%M:%S"), "expectedTags": sorted(cal.expected),
-                    "constraints": asdict(cal.constraints), "advice": cal.advice, "original": guard.original,
+                    "constraints": asdict(cal.constraints), "advice": cal.advice, "positions": positions,
+                    "original": guard.original,
                     "recommended": final.settings, "baseline": asdict(baseline), "final": asdict(final),
                     "trials": [asdict(t) for t in cal.trials],
                 }, indent=2, default=str))
