@@ -9,9 +9,7 @@ from typing import Any
 
 from .pv_client import PhotonVisionClient
 from .ranges import apriltag_ranges, camera_ranges, current_video_mode
-
-PIPELINE_TYPES = {-3: "Focus", -2: "Calibration", -1: "Driver mode", 0: "Reflective",
-                  1: "Colored shape", 2: "AprilTag", 3: "Aruco", 4: "Object detection"}
+from .schema import PIPELINE_TYPES, pipeline_type_name
 
 
 def _fmt(v: Any) -> str:
@@ -39,7 +37,7 @@ def build_report(client: PhotonVisionClient, window_s: float) -> dict[str, Any]:
             "connected": cam.get("isConnected"),
             "csi": cam.get("isCSICamera"),
             "pipelineIndex": cam.get("currentPipelineIndex"),
-            "pipelineType": PIPELINE_TYPES.get(ps.get("pipelineType"), ps.get("pipelineType")),
+            "pipelineType": pipeline_type_name(ps),
             "autoExposure": ps.get("cameraAutoExposure"),
             "autoWhiteBalance": ps.get("cameraAutoWhiteBalance"),
             "videoMode": current_video_mode(cam),
@@ -57,8 +55,11 @@ def render(report: dict[str, Any]) -> str:
     out = [f"PhotonVision @ {report['host']}"]
     m = report["metrics"]
     if m:
+        ram = m.get("ramUtil")
+        if ram is not None and (m.get("ramMem") or 0) > 0:
+            ram = round(100.0 * float(ram) / float(m["ramMem"]), 1)
         out.append(f"  CPU {_fmt(m.get('cpuUtil'))}%  temp {_fmt(m.get('cpuTemp'))}C  "
-                   f"RAM {_fmt(m.get('ramUtil'))}%  throttle: {_fmt(m.get('cpuThr'))}")
+                   f"RAM {_fmt(ram)}%  throttle: {_fmt(m.get('cpuThr'))}")
     if not report["cameras"]:
         out.append("  (no cameras configured)")
     for c in report["cameras"]:

@@ -27,7 +27,7 @@ from .errors import CalibrationError
 from .pv_client import PhotonVisionClient
 from .ranges import current_video_mode
 from .safety import SettingsGuard
-from .schema import snapshot
+from .schema import is_apriltag_pipeline, snapshot
 from .scoring import Constraints, best, evaluate
 from .stream import measure_image
 from .trial import TrialResult, run_trial
@@ -275,7 +275,7 @@ async def run_calibrate(host: str, port: int, camera: str | None, cfg: SearchCon
         rc = 0
         for cam in cams:
             ps = cam.get("currentPipelineSettings") or {}
-            if ps.get("pipelineType") != 2:
+            if not is_apriltag_pipeline(ps):
                 log(f"Skipping '{cam.get('nickname')}': active pipeline is not an AprilTag pipeline")
                 rc = 1
                 continue

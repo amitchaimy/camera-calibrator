@@ -409,8 +409,9 @@ function renderCams() {
       <div class="sub">${c.connected === false ? "⚠ disconnected" : live}</div></button>`;
   }).join("");
   const m = S.report.metrics || {};
+  const ramPct = m.ramUtil !== undefined ? (m.ramMem > 0 ? (100 * m.ramUtil / m.ramMem) : m.ramUtil) : undefined;
   $("metrics").textContent = m.cpuUtil !== undefined ? `Coprocessor: CPU ${fmt(m.cpuUtil, 0)}%` +
-    (m.cpuTemp ? ` · ${fmt(m.cpuTemp, 0)} °C` : "") + (m.ramUtil !== undefined ? ` · RAM ${fmt(m.ramUtil, 0)}%` : "") : "";
+    (m.cpuTemp ? ` · ${fmt(m.cpuTemp, 0)} °C` : "") + (ramPct !== undefined ? ` · RAM ${fmt(ramPct, 0)}%` : "") : "";
 }
 $("cams").addEventListener("click", (e) => {
   const b = e.target.closest("[data-cam]"); if (!b) return;
@@ -437,9 +438,7 @@ function renderCam() {
   });
   $("ranges").innerHTML = rows.join("");
   $("btnProbe").classList.toggle("hidden", !(c.cameraSettings || []).some(r => r.key === "cameraGain" && r.supported && !r.range_known));
-  if (c.pipelineType !== "AprilTag") {
-    $("btnCalibrate").title = "The active pipeline must be an AprilTag pipeline";
-  }
+  $("btnCalibrate").title = c.pipelineType !== "AprilTag" ? "The active pipeline must be an AprilTag pipeline" : "";
   updateEta();
   syncStream();
 }

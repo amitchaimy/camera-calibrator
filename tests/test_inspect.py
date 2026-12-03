@@ -2,6 +2,7 @@ import asyncio
 
 from calibrator.inspect_cmd import build_report, render, run_inspect
 from calibrator.pv_client import PhotonVisionClient
+from calibrator.schema import is_apriltag_pipeline, pipeline_type_name
 
 from .fake_pv import FakePV
 
@@ -55,3 +56,23 @@ async def test_inspect_is_read_only(capsys):
         rc = await run_inspect(["127.0.0.1"], pv.port, 0.5, False)
     assert rc == 0 and pv.received == []
     assert "Camera 'front'" in capsys.readouterr().out
+
+
+def test_pipeline_type_ordinals_match_photonvision():
+    assert pipeline_type_name({"pipelineType": 5}) == "AprilTag"
+    assert is_apriltag_pipeline({"pipelineType": 5})
+    assert pipeline_type_name({"pipelineType": 2}) == "Driver mode"
+    assert not is_apriltag_pipeline({"pipelineType": 2})
+    assert pipeline_type_name({"pipelineType": 3}) == "Reflective"
+    assert pipeline_type_name({"pipelineType": 4}) == "Colored shape"
+    # Older PhotonVision where AprilTag was ordinal 4 (pre-FocusCamera)
+    assert is_apriltag_pipeline({"pipelineType": 4, "decimate": 2, "tagFamily": 0})
+    # Aruco has tagFamily but not decimate
+    assert pipeline_type_name({"pipelineType": 6, "tagFamily": 0}) == "Aruco"
+    assert not is_apriltag_pipeline({"pipelineType": 6, "tagFamily": 0})
+
+
+def test_render_ram_percent_from_mb():
+    text = render({"host": "10.15.77.135", "metrics": {"cpuUtil": 45, "cpuTemp": 55, "ramMem": 2000, "ramUtil": 600},
+                   "cameras": []})
+    assert "RAM 30%" in text

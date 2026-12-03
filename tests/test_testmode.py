@@ -28,7 +28,7 @@ async def test_testmode_detects_real_apriltags():
         async with PhotonVisionClient("127.0.0.1", srv.ws_port) as c:
             await asyncio.sleep(1.5)
             cam = c.cameras["TestMode_USB_Camera"]
-            assert cam["currentPipelineSettings"]["pipelineType"] == 2
+            assert cam["currentPipelineSettings"]["pipelineType"] == 5
             s = c.live_stats("TestMode_USB_Camera")
             assert s and s.tag_ids == [3, 7], s
             assert s.fps_mean > 5

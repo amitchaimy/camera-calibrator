@@ -33,6 +33,35 @@ WRITABLE: dict[str, type] = {
 # exposure on a USB camera forces auto-exposure off as a side effect.
 AUTO_KEYS = ("cameraAutoExposure", "cameraAutoWhiteBalance")
 
+# On-wire form of PhotonVision's PipelineType.java (serialized via Enum.ordinal(), NOT baseIndex).
+APRILTAG_PIPELINE_TYPE = 5
+PIPELINE_TYPES: dict[int, str] = {
+    0: "Focus",
+    1: "Calibration",
+    2: "Driver mode",
+    3: "Reflective",
+    4: "Colored shape",
+    5: "AprilTag",
+    6: "Aruco",
+    7: "Object detection",
+}
+
+
+def pipeline_type_name(pipeline_settings: dict[str, Any]) -> Any:
+    """Human-readable pipeline type from PhotonVision's currentPipelineSettings."""
+    pt = pipeline_settings.get("pipelineType")
+    if pt == APRILTAG_PIPELINE_TYPE or pt == "AprilTag":
+        return "AprilTag"
+    # Fallback for older PhotonVision versions whose enum ordinals were shifted (pre-FocusCamera):
+    # only AprilTagPipelineSettings carries both `decimate` and `tagFamily`.
+    if "decimate" in pipeline_settings and "tagFamily" in pipeline_settings:
+        return "AprilTag"
+    return PIPELINE_TYPES.get(pt, pt)
+
+
+def is_apriltag_pipeline(pipeline_settings: dict[str, Any]) -> bool:
+    return pipeline_type_name(pipeline_settings) == "AprilTag"
+
 
 def coerce(key: str, value: Any) -> Any:
     if key not in WRITABLE:

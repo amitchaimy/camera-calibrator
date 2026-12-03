@@ -38,7 +38,7 @@ USB_CAM = {
     "outputStreamPort": 0,
     "videoFormatList": {0: {"fps": 100, "width": 1280, "height": 800, "pixelFormat": "kMJPEG"}},
     "currentPipelineSettings": {
-        "pipelineType": 2, "cameraExposureRaw": 20.0, "cameraGain": 75, "cameraBrightness": 50,
+        "pipelineType": 5, "cameraExposureRaw": 20.0, "cameraGain": 75, "cameraBrightness": 50,
         "cameraRedGain": -1, "cameraBlueGain": -1, "cameraAutoExposure": True,
         "cameraAutoWhiteBalance": False, "cameraWhiteBalanceTemp": 4000.0, "cameraVideoModeIndex": 0,
         "decimate": 2, "blur": 0.0, "threads": 4, "decisionMargin": 35, "numIterations": 40,

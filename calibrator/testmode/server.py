@@ -16,6 +16,7 @@ import cv2
 import msgpack
 from websockets.asyncio.server import serve
 
+from ..schema import APRILTAG_PIPELINE_TYPE
 from .pipeline import VisionLoop
 
 INT_FIELDS = {"cameraGain", "cameraBrightness", "cameraRedGain", "cameraBlueGain", "decimate",
@@ -42,7 +43,7 @@ class TestModeServer:
     def _init_settings(self) -> None:
         i = self.source.info
         self.settings.update({
-            "pipelineType": 2, "pipelineNickname": "AprilTag", "tagFamily": 0,
+            "pipelineType": APRILTAG_PIPELINE_TYPE, "pipelineNickname": "AprilTag", "tagFamily": 0,
             "cameraAutoExposure": True, "cameraExposureRaw": 20.0,
             "cameraMinExposureRaw": i["exposure_min"], "cameraMaxExposureRaw": i["exposure_max"],
             "cameraGain": i["gain_now"] if i["gain_supported"] else -1, "cameraBrightness": 50,
