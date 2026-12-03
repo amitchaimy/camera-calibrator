@@ -67,10 +67,13 @@ often does nothing. `probe` finds the part that actually changes the image:
 
 It tries about 50 combinations (around 4 minutes per camera): exposure on a log scale over the
 camera's real range, gain (over the probed range if you ran `probe`), brightness, then the
-AprilTag pipeline settings (decimate, threads, refine edges, blur, pose iterations, and decision
+AprilTag pipeline settings (decimate 1-2, threads, refine edges, blur, pose iterations, and decision
 margin when `--tags` is given). Every trial is scored on detection rate, jitter, ambiguity, FPS
 and latency, with hard limits: FPS >= 90% of the video mode's FPS, p95 latency <= 30 ms and
-detection >= 98%. It then prints old -> recommended values and the before/after measurements.
+detection >= 98% for **every** tag (the far one too, not just the average). If a tag is missed at
+the start, the camera settings are searched with the most sensitive detector settings (decimate 1,
+no blur) and, if needed, exposure and gain together. If a tag can't be found at all, the report says
+why (usually: too few pixels at this resolution). It then prints old -> recommended values and the before/after measurements.
 
 - **Suggest-only by default**: original settings are restored at the end. Add `--apply` to keep
   the recommended values. Resolution / video mode is never changed.

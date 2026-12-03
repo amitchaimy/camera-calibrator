@@ -1,11 +1,11 @@
 """Turn a trial into a score.
 
 Hard constraints (agreed with the team): FPS >= 90% of the target FPS, p95 latency <= 30 ms,
-detection rate >= 98%. Trials that break them are "infeasible"; if nothing is feasible we still
+detection rate >= 98% for EVERY expected tag (the far one included). Trials that break them are "infeasible"; if nothing is feasible we still
 rank by how badly the constraints are broken, so you get the closest settings plus the reason.
 
 Among feasible trials, higher is better:
-  detection rate (50) + low yaw/pitch jitter (20) + low pose ambiguity (10)
+  average detection (25) + worst tag's detection (25) + low yaw/pitch jitter (20) + low pose ambiguity (10)
   + FPS headroom (10) + low latency (10) - long exposure (5, motion blur)
   - clipped pixels (up to 10) - false-positive tags (up to 30)
 """
@@ -39,6 +39,7 @@ def evaluate(t: TrialResult, expected: set[int], c: Constraints) -> TrialResult:
         return t
 
     det = t.detect_rate(expected)
+    worst = t.worst_tag_rate(expected)  # the far tag must not hide behind an easy near one
     fps_floor = c.fps_ratio * c.target_fps
     over = 0.0  # how much the constraints are broken, normalised
     if t.fps_mean < fps_floor:
@@ -47,9 +48,12 @@ def evaluate(t: TrialResult, expected: set[int], c: Constraints) -> TrialResult:
     if t.latency_p95_ms > c.max_latency_ms:
         t.violations.append(f"latency p95 {t.latency_p95_ms:.0f} ms > {c.max_latency_ms:.0f} ms")
         over += (t.latency_p95_ms - c.max_latency_ms) / c.max_latency_ms
-    if det < c.min_detect_rate:
-        t.violations.append(f"detection {100 * det:.0f}% < {100 * c.min_detect_rate:.0f}%")
-        over += (c.min_detect_rate - det) * 3
+    if worst < c.min_detect_rate:
+        rates = t.tag_rates(expected)
+        hard = min(rates, key=rates.get) if rates else None
+        which = f" (tag {hard})" if hard is not None and len(rates) > 1 else ""
+        t.violations.append(f"detection{which} {100 * worst:.0f}% < {100 * c.min_detect_rate:.0f}%")
+        over += (c.min_detect_rate - worst) * 2 + (c.min_detect_rate - det)
 
     jit = [j for j in (t.yaw_jitter_deg, t.pitch_jitter_deg) if j is not None]
     jitter = sum(jit) / len(jit) if jit else 0.5
@@ -59,7 +63,7 @@ def evaluate(t: TrialResult, expected: set[int], c: Constraints) -> TrialResult:
     exp_frac = _clamp01((math.log(max(exp, 1e-3)) - lo) / (hi - lo)) if hi > lo else 0.0
     clipped = t.image.clipped_high_pct if t.image else 0.0
 
-    s = (50 * det
+    s = (25 * det + 25 * worst
          + 20 * (1 - _clamp01(jitter / 0.5))
          + 10 * (1 - _clamp01(amb / 0.2))
          + 10 * min(t.fps_mean / max(c.target_fps, 1), 1.1)

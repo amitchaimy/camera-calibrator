@@ -100,3 +100,62 @@ async def test_calibrate_detects_ignored_camera_settings(tmp_path, monkeypatch):
     assert "cameraExposureRaw has NO effect" in text and "camera ignored: " in text
     rec = json.loads((tmp_path / "results" / "127_0_0_1_front_calibration.json").read_text())["recommended"]
     assert rec["cameraExposureRaw"] == 20.0 and rec["cameraGain"] == 75 and rec["cameraBrightness"] == 50
+
+
+def test_worst_tag_decides_feasibility():
+    c = Constraints(target_fps=100, exposure_min=1, exposure_max=5000)
+    # near tag always seen, far tag 50% of the time: average 75% but the far tag must count
+    half = evaluate(_trial(sample_tags=[[3, 7], [7]] * 5), {3, 7}, c)
+    assert not half.feasible and any("tag 3" in v for v in half.violations)
+    assert half.worst_tag_rate({3, 7}) == 0.5
+
+
+async def test_far_tag_found_with_decimate_1(tmp_path, monkeypatch):
+    """Far tag (3) only decodes at decimate 1 and in a narrow brightness window; the camera starts
+    at decimate 2, where only the near tag (7) is seen."""
+    monkeypatch.chdir(tmp_path)
+    import tests.fake_pv as fp
+
+    def sim(cam, rng):
+        ps = cam["currentPipelineSettings"]
+        mean = fp.simulated_mean(ps)
+        targets = []
+        if 30 <= mean <= 230:
+            targets.append({"fiducialId": 7, "yaw": 5 + rng.gauss(0, 0.02), "pitch": 1.0,
+                            "ambiguity": 0.05, "area": 2.0})
+        if ps["decimate"] == 1 and 110 <= mean <= 170:
+            targets.append({"fiducialId": 3, "yaw": -12 + rng.gauss(0, 0.05), "pitch": 0.5,
+                            "ambiguity": 0.15, "area": 0.05})
+        return {"fps": 100.0 - rng.random(), "latency": 12.0, "targets": targets}
+
+    monkeypatch.setattr(fp, "simulate_result", sim)
+    logs = []
+    async with FakePV(result_hz=50) as pv:
+        cam = pv.cam()["currentPipelineSettings"]
+        cam["cameraGain"], cam["cameraExposureRaw"] = 16, 40.0  # mean 40: near tag only
+        cfg = SearchConfig(**FAST, expected_tags={3, 7})
+        rc = await run_calibrate("127.0.0.1", pv.port, None, cfg, apply=False, log=logs.append)
+        assert pv.cam()["currentPipelineSettings"]["decimate"] == 2  # restored
+    text = "\n".join(logs)
+    assert rc == 0, text
+    assert "most sensitive detector settings" in text
+    data = json.loads((tmp_path / "results" / "127_0_0_1_front_calibration.json").read_text())
+    assert data["recommended"]["decimate"] == 1
+    assert data["final"]["feasible"], data["final"]["violations"]
+    assert 110 <= simulated_mean(data["recommended"]) <= 170
+
+
+async def test_tag_never_seen_is_explained(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    import tests.fake_pv as fp
+    monkeypatch.setattr(fp, "simulate_result", lambda cam, rng: {
+        "fps": 100.0, "latency": 10.0,
+        "targets": [{"fiducialId": 7, "yaw": 1.0, "pitch": 1.0, "ambiguity": 0.05, "area": 2.0}]})
+    logs = []
+    async with FakePV(result_hz=50) as pv:
+        cfg = SearchConfig(**FAST, expected_tags={3, 7})
+        await run_calibrate("127.0.0.1", pv.port, None, cfg, apply=False, log=logs.append)
+    text = "\n".join(logs)
+    assert "Tag 3 was never detected" in text and "exposure x gain" in text
+    data = json.loads((tmp_path / "results" / "127_0_0_1_front_calibration.json").read_text())
+    assert any("Tag 3" in a for a in data["advice"])

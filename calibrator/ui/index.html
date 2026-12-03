@@ -532,7 +532,10 @@ function showResult(r) {
   if (!ok) notes += `<div class="notice bad">No combination met every target: ${esc(r.after.violations.join("; "))}.` +
     (r.after.violations.some(v => v.startsWith("FPS")) ? " FPS is probably limited by the coprocessor at this resolution (this tool doesn't change resolution)." : "") + "</div>";
   if (r.ignored && r.ignored.length) notes += `<div class="notice">This camera ignored: ${esc(r.ignored.map(k => r.labels[k] || k).join(", "))}. Those were left unchanged.</div>`;
-  notes += `<div class="hint">Tags used for scoring: ${esc(r.tags.join(", ") || "none")}</div>`;
+  for (const a of (r.advice || [])) notes += `<div class="notice">${esc(a)}</div>`;
+  const perTag = (m) => Object.entries(m.tag_detect || {}).map(([t, v]) => `tag ${t}: ${pct(v)}`).join(", ");
+  notes += `<div class="hint">Tags used for scoring: ${esc(r.tags.join(", ") || "none")}` +
+    (r.after.tag_detect ? ` · per tag before: ${esc(perTag(r.before))} · after: ${esc(perTag(r.after))}` : "") + `</div>`;
   $("resNotices").innerHTML = notes;
   $("resCompare").innerHTML =
     cmp("FPS", r.before.fps, r.after.fps, v => fmt(v, 0), true) +

@@ -33,6 +33,7 @@ class TrialResult:
     yaw_jitter_deg: float | None = None  # mean per-tag std of yaw: noise of detections
     pitch_jitter_deg: float | None = None
     ambiguity_mean: float | None = None
+    tag_area_pct: dict[int, float] = field(default_factory=dict)  # mean target area (% of image) per tag
     image: FrameStats | None = None
     cpu_temp: float | None = None
     cpu_util: float | None = None
@@ -44,6 +45,17 @@ class TrialResult:
         if not expected or not self.sample_tags:
             return 0.0
         return statistics.fmean(len(expected & set(s)) / len(expected) for s in self.sample_tags)
+
+    def tag_rates(self, expected: set[int]) -> dict[int, float]:
+        """Fraction of samples in which each expected tag was seen."""
+        if not self.sample_tags:
+            return {t: 0.0 for t in expected}
+        return {t: statistics.fmean(1.0 if t in s else 0.0 for s in self.sample_tags) for t in expected}
+
+    def worst_tag_rate(self, expected: set[int]) -> float:
+        """Detection rate of the hardest tag (usually the far one)."""
+        rates = self.tag_rates(expected)
+        return min(rates.values()) if rates else 0.0
 
     def unexpected_rate(self, expected: set[int]) -> float:
         """Fraction of samples containing a tag that is NOT expected (false positives)."""
@@ -65,6 +77,16 @@ def _jitter(samples, key: str) -> float | None:
                 per_tag.setdefault(tid, []).append(float(t[key]))
     stds = [statistics.pstdev(v) for v in per_tag.values() if len(v) >= 3]
     return statistics.fmean(stds) if stds else None
+
+
+def _areas(samples) -> dict[int, float]:
+    per_tag: dict[int, list[float]] = {}
+    for s in samples:
+        for t in s.targets:
+            tid = t.get("fiducialId", -1)
+            if tid is not None and tid >= 0 and t.get("area") is not None:
+                per_tag.setdefault(tid, []).append(float(t["area"]))
+    return {tid: statistics.fmean(v) for tid, v in per_tag.items()}
 
 
 async def run_trial(client: PhotonVisionClient, guard: SettingsGuard, changes: dict[str, Any], *,
@@ -104,6 +126,7 @@ async def run_trial(client: PhotonVisionClient, guard: SettingsGuard, changes: d
         yaw_jitter_deg=_jitter(samples, "yaw"),
         pitch_jitter_deg=_jitter(samples, "pitch"),
         ambiguity_mean=statistics.fmean(amb) if amb else None,
+        tag_area_pct=_areas(samples),
         cpu_temp=client.metrics.get("cpuTemp"),
         cpu_util=client.metrics.get("cpuUtil"),
     )
